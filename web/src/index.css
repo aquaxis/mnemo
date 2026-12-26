@@ -155,6 +155,13 @@ body {
   overflow: auto;
 }
 
+/* URL in a note: link styling on hover only (FR-NOTE-11). */
+.cm-url:hover,
+.cm-url:hover * {
+  color: hsl(var(--md-link, 221 83% 53%));
+  text-decoration: underline;
+}
+
 /* List markers: codemirror-live-markdown hides the raw list marker (dash,
    asterisk, or number) but draws none of its own, so we render one on
    inactive list lines. */

@@ -95,6 +95,18 @@ const OPENABLE_SCHEME = /^(https?|mailto):$/i;
 /** A bare URL typed into the body, for the case the parser did not autolink it. */
 const BARE_URL = /(?:https?:\/\/|mailto:)[^\s<>()[\]{}'"`]+/g;
 
+/** The parsed URL if a click may open `href`, else null. No base is given: a
+ *  relative path or a `[[wiki link]]` is not a URL and is left to in-app
+ *  navigation rather than opened externally (FR-NOTE-6). */
+function openableUrl(href: string): URL | null {
+  try {
+    const url = new URL(href);
+    return OPENABLE_SCHEME.test(url.protocol) ? url : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The link under `pos`, or null. Resolved against the **syntax tree** rather
  * than the rendered element, so it works whether codemirror-live-markdown draws
@@ -153,15 +165,8 @@ function openLinkOnClick(event: MouseEvent, view: EditorView): boolean {
   for (const r of view.state.selection.ranges) {
     if (r.from <= link.to && r.to >= link.from) return false; // caret is in it: edit
   }
-  let url: URL;
-  try {
-    // No base: a relative path or a `[[wiki link]]` is not a URL and is left
-    // to in-app navigation rather than opened externally (FR-NOTE-6).
-    url = new URL(link.href);
-  } catch {
-    return false;
-  }
-  if (!OPENABLE_SCHEME.test(url.protocol)) return false;
+  const url = openableUrl(link.href);
+  if (!url) return false;
   // The scripted equivalent of rel="noreferrer noopener": the opened page gets
   // no `window.opener` handle back to Mnemo.
   window.open(url.href, '_blank', 'noopener,noreferrer');
@@ -171,6 +176,69 @@ function openLinkOnClick(event: MouseEvent, view: EditorView): boolean {
 const linkOpener = EditorView.domEventHandlers({
   mousedown: (event, view) => openLinkOnClick(event, view)
 });
+
+const urlMark = Decoration.mark({ class: 'cm-url' });
+
+/**
+ * Marks each openable URL written out in a note with `cm-url`, so the
+ * stylesheet can show it as a link while the mouse is over it (FR-NOTE-11).
+ * codemirror-live-markdown styles `[text](url)` links only; a bare URL gets no
+ * element of its own. The URLs are found the way `linkAt` finds them, so what
+ * is highlighted is what a click opens.
+ */
+const urlHoverPlugin = ViewPlugin.fromClass(
+  class {
+    decorations: DecorationSet;
+    constructor(view: EditorView) {
+      this.decorations = this.build(view);
+    }
+    update(u: ViewUpdate) {
+      // Long notes are parsed in the background, so a new tree matters too.
+      if (u.docChanged || u.viewportChanged || syntaxTree(u.startState) !== syntaxTree(u.state)) {
+        this.decorations = this.build(u.view);
+      }
+    }
+    build(view: EditorView): DecorationSet {
+      const { doc } = view.state;
+      const tree = syntaxTree(view.state);
+      const urls = new Map<number, number>();
+      for (const range of view.visibleRanges) {
+        const from = doc.lineAt(range.from).from;
+        const to = doc.lineAt(range.to).to;
+        // Ranges the parser has already accounted for.
+        const taken: Array<{ from: number; to: number }> = [];
+        tree.iterate({
+          from,
+          to,
+          enter: (node) => {
+            if (node.name === 'Image') {
+              taken.push({ from: node.from, to: node.to });
+              return false; // an image's URL is not a link to follow
+            }
+            if (node.name === 'Link') taken.push({ from: node.from, to: node.to });
+            if (node.name !== 'URL') return;
+            taken.push({ from: node.from, to: node.to });
+            const text = doc.sliceString(node.from, node.to);
+            const start = node.from + (text.startsWith('<') ? 1 : 0);
+            const end = node.to - (text.endsWith('>') ? 1 : 0);
+            if (openableUrl(doc.sliceString(start, end))) urls.set(start, end);
+          }
+        });
+        for (const m of doc.sliceString(from, to).matchAll(BARE_URL)) {
+          const start = from + m.index;
+          const end = start + m[0].length;
+          if (taken.some((t) => start < t.to && end > t.from)) continue;
+          if (openableUrl(m[0])) urls.set(start, end);
+        }
+      }
+      return Decoration.set(
+        [...urls].map(([start, end]) => urlMark.range(start, end)),
+        true
+      );
+    }
+  },
+  { decorations: (v) => v.decorations }
+);
 
 /**
  * Obsidian-style live Markdown editor (FR-NOTE-2, FR-NOTE-3).
@@ -225,6 +293,7 @@ export function LiveMarkdownEditor(props: {
         tableField,
         listMarkerPlugin,
         linkOpener,
+        urlHoverPlugin,
         editorTheme,
         ...common
       ];
@@ -237,7 +306,7 @@ export function LiveMarkdownEditor(props: {
         // working plain Markdown editor even if a live extension fails to build.
         state = EditorState.create({
           doc: props.value,
-          extensions: [markdown({ base: markdownLanguage }), linkOpener, ...common]
+          extensions: [markdown({ base: markdownLanguage }), linkOpener, urlHoverPlugin, ...common]
         });
       }
       view = new EditorView({ state, parent: hostRef.current });
