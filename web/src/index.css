@@ -155,9 +155,10 @@ body {
   overflow: auto;
 }
 
-/* URL in a note: link styling on hover only (FR-NOTE-11). */
-.cm-url:hover,
-.cm-url:hover * {
+/* URL in a note: always shown as a link (FR-NOTE-11). The longer selector
+   outranks the editor theme's own bold and heading colors. */
+.cm-editor .cm-content .cm-url,
+.cm-editor .cm-content .cm-url * {
   color: hsl(var(--md-link, 221 83% 53%));
   text-decoration: underline;
 }

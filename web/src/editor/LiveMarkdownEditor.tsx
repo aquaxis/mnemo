@@ -181,12 +181,12 @@ const urlMark = Decoration.mark({ class: 'cm-url' });
 
 /**
  * Marks each openable URL written out in a note with `cm-url`, so the
- * stylesheet can show it as a link while the mouse is over it (FR-NOTE-11).
+ * stylesheet can show it as a link (FR-NOTE-11).
  * codemirror-live-markdown styles `[text](url)` links only; a bare URL gets no
  * element of its own. The URLs are found the way `linkAt` finds them, so what
  * is highlighted is what a click opens.
  */
-const urlHoverPlugin = ViewPlugin.fromClass(
+const urlStylePlugin = ViewPlugin.fromClass(
   class {
     decorations: DecorationSet;
     constructor(view: EditorView) {
@@ -293,7 +293,7 @@ export function LiveMarkdownEditor(props: {
         tableField,
         listMarkerPlugin,
         linkOpener,
-        urlHoverPlugin,
+        urlStylePlugin,
         editorTheme,
         ...common
       ];
@@ -306,7 +306,7 @@ export function LiveMarkdownEditor(props: {
         // working plain Markdown editor even if a live extension fails to build.
         state = EditorState.create({
           doc: props.value,
-          extensions: [markdown({ base: markdownLanguage }), linkOpener, urlHoverPlugin, ...common]
+          extensions: [markdown({ base: markdownLanguage }), linkOpener, urlStylePlugin, ...common]
         });
       }
       view = new EditorView({ state, parent: hostRef.current });
